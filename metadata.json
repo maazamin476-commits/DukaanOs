@@ -1,0 +1,6 @@
+{
+  "name": "DukaanOS AI",
+  "description": "AI-powered multi-tenant shop management SaaS platform for small businesses in Pakistan, featuring POS billing, inventory tracking, expense ledgers, financial reports, and a Gemini business assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
