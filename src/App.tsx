@@ -540,6 +540,8 @@ function AppShell() {
           {section === 'subscription' && (
             <SubscriptionView
               shop={activeShop}
+              uid={user.uid}
+              userEmail={user.email || ''}
               lang={lang}
               products={products}
               sales={sales}

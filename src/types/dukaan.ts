@@ -150,6 +150,24 @@ export interface ValidatedSalePayload {
   }>;
 }
 
+export interface UpgradeRequest {
+  id: string;
+  shopId: string;
+  ownerId: string;
+  ownerEmail: string;
+  shopName: string;
+  requestedPlan: 'starter' | 'business' | 'pro';
+  amountPkr: number;
+  paymentMethod: 'easypaisa';
+  senderAccount: string;
+  transactionId: string;
+  notes?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type AppSection =
   | 'dashboard'
   | 'pos'

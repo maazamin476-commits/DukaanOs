@@ -7,7 +7,7 @@ import { GoogleGenAI } from '@google/genai';
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { z } from 'zod';
-import { PLANS } from './src/lib/plans.ts';
+import { EASYPAISA_PAYMENT_NUMBER, PLANS } from './src/lib/plans.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
@@ -280,7 +280,13 @@ app.post('/api/subscriptions/verify', requireAuth, (req: AuthenticatedRequest, r
     res.status(400).json({ error: 'Invalid subscription plan.' });
     return;
   }
-  res.json({ plan: PLANS[parsed.data.plan] });
+  const plan = PLANS[parsed.data.plan];
+  res.json({
+    plan,
+    requiresPaymentVerification: plan.monthlyPricePkr > 0,
+    easypaisaNumber: EASYPAISA_PAYMENT_NUMBER,
+    currency: 'PKR',
+  });
 });
 
 // Server-side bill generation & paid-plan check for customer sharing

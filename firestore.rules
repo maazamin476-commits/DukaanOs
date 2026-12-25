@@ -27,6 +27,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Platform billing admin (verified email required to prevent spoofing)
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'alishbaameen623@gmail.com';
+    }
+
     function isShopOwner(shopId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/shops/$(shopId))
@@ -45,6 +50,12 @@ service cloud.firestore {
       return p in ['cash', 'jazzcash', 'easypaisa', 'bank_transfer', 'card'];
     }
 
+    function isMatchingPaidPlanPrice(plan, amountPkr) {
+      return (plan == 'starter' && amountPkr == 1500)
+        || (plan == 'business' && amountPkr == 3500)
+        || (plan == 'pro' && amountPkr == 7500);
+    }
+
     // --- Entity Validation Blueprints (called on BOTH create & update) ---
     function isValidUserProfile(data) {
       return data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
@@ -56,8 +67,8 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidShop(data) {
-      return data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+    function isValidShopShape(data) {
+      return data.ownerId is string && isValidId(data.ownerId)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
         && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
@@ -70,6 +81,23 @@ service cloud.firestore {
         && data.planStatus in ['active', 'trial', 'cancelled']
         && data.aiQueriesUsed is int && data.aiQueriesUsed >= 0 && data.aiQueriesUsed <= 100000
         && isValidMonthStr(data.aiQueriesMonth)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUpgradeRequest(data) {
+      return data.shopId is string && isValidId(data.shopId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 200
+        && data.shopName is string && data.shopName.size() >= 2 && data.shopName.size() <= 100
+        && data.requestedPlan in ['starter', 'business', 'pro']
+        && data.amountPkr is int && isMatchingPaidPlanPrice(data.requestedPlan, data.amountPkr)
+        && data.paymentMethod == 'easypaisa'
+        && data.senderAccount is string && data.senderAccount.size() >= 4 && data.senderAccount.size() <= 40
+        && data.transactionId is string && data.transactionId.size() >= 4 && data.transactionId.size() <= 60
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 250))
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 200))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -177,32 +205,73 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // --- /upgradeRequests/{requestId} (Payment proof submissions for paid plans) ---
+    match /upgradeRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidUpgradeRequest(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().status == 'pending'
+        && isShopOwner(incoming().shopId)
+        && incoming().keys().hasAll(['shopId', 'ownerId', 'ownerEmail', 'shopName', 'requestedPlan', 'amountPkr', 'paymentMethod', 'senderAccount', 'transactionId', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['shopId', 'ownerId', 'ownerEmail', 'shopName', 'requestedPlan', 'amountPkr', 'paymentMethod', 'senderAccount', 'transactionId', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidUpgradeRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().shopId == existing().shopId
+        && incoming().ownerId == existing().ownerId
+        && incoming().requestedPlan == existing().requestedPlan
+        && incoming().amountPkr == existing().amountPkr
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
     // --- /shops/{shopId} (Multi-tenant shop root) ---
     match /shops/{shopId} {
-      allow get: if isSignedIn() && isValidId(shopId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(shopId) && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
       allow create: if isVerified()
         && isValidId(shopId)
-        && isValidShop(incoming())
+        && isValidShopShape(incoming())
+        && incoming().ownerId == request.auth.uid
+        // SECURITY: Every newly created shop MUST start on the Free plan. Paid plans require verified payment approval.
+        && incoming().plan == 'free'
+        && incoming().planStatus == 'active'
         && incoming().keys().hasAll(['ownerId', 'name', 'category', 'city', 'currency', 'taxRate', 'isDemo', 'plan', 'planStatus', 'aiQueriesUsed', 'aiQueriesMonth', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['ownerId', 'name', 'category', 'city', 'phone', 'address', 'currency', 'taxRate', 'isDemo', 'plan', 'planStatus', 'aiQueriesUsed', 'aiQueriesMonth', 'createdAt', 'updatedAt'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
         && isValidId(shopId)
-        && isValidShop(incoming())
-        && existing().ownerId == request.auth.uid
+        && isValidShopShape(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().isDemo == existing().isDemo
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Update shop profile & tax settings
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'city', 'phone', 'address', 'taxRate', 'updatedAt'])
-          // Action 2: Manage subscription plan
-          || incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'planStatus', 'updatedAt'])
-          // Action 3: Increment AI usage counter for current month
-          || incoming().diff(existing()).affectedKeys().hasOnly(['aiQueriesUsed', 'aiQueriesMonth', 'updatedAt'])
+          // Action 1: Owner updates shop profile & tax settings
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'city', 'phone', 'address', 'taxRate', 'updatedAt']))
+          // Action 2: Owner updates AI usage counter for current month
+          || (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['aiQueriesUsed', 'aiQueriesMonth', 'updatedAt']))
+          // Action 3: Owner may downgrade/cancel back to Free, NEVER self-upgrade to a paid plan
+          || (existing().ownerId == request.auth.uid
+            && incoming().plan == 'free'
+            && incoming().planStatus == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'planStatus', 'updatedAt']))
+          // Action 4: Verified platform admin activates/changes a shop plan after verifying payment
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'planStatus', 'updatedAt']))
         );
       allow delete: if isVerified() && isValidId(shopId) && existing().ownerId == request.auth.uid;
 
@@ -230,9 +299,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action 1: Edit product details
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sku', 'category', 'purchasePrice', 'sellingPrice', 'stockQty', 'lowStockThreshold', 'unit', 'updatedAt'])
-            // Action 2: Adjust stock during POS checkout or restock
             || incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'updatedAt'])
           );
         allow delete: if isVerified() && isValidId(shopId) && isValidId(productId) && existing().ownerId == request.auth.uid && existing().shopId == shopId;
@@ -264,12 +331,10 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action: Void a completed sale (terminal state transition)
             (incoming().status == 'voided' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           );
         allow delete: if false;
 
-        // --- /shops/{shopId}/sales/{saleId}/items/{itemId} ---
         match /items/{itemId} {
           allow get: if isSignedIn() && isValidId(shopId) && isValidId(saleId) && isValidId(itemId) && existing().ownerId == request.auth.uid && existing().shopId == shopId;
           allow list: if isSignedIn() && existing().ownerId == request.auth.uid && existing().shopId == shopId;

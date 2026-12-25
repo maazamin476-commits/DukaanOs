@@ -23,6 +23,7 @@ import type {
   Sale,
   SaleItem,
   Shop,
+  UpgradeRequest,
   UserProfile,
   ValidatedSalePayload,
 } from '../types/dukaan';
@@ -164,16 +165,128 @@ export async function updateShopProfile(
   }
 }
 
-export async function updateShopPlan(shopId: string, plan: PlanId): Promise<void> {
+export async function cancelPlanToFree(shopId: string): Promise<void> {
   const path = `shops/${shopId}`;
   try {
     await updateDoc(doc(db, 'shops', shopId), {
-      plan,
-      planStatus: 'active',
+      plan: 'free',
+      planStatus: 'cancelled',
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function submitUpgradeRequest(input: {
+  shopId: string;
+  ownerId: string;
+  ownerEmail: string;
+  shopName: string;
+  requestedPlan: 'starter' | 'business' | 'pro';
+  amountPkr: number;
+  senderAccount: string;
+  transactionId: string;
+  notes?: string;
+}): Promise<UpgradeRequest> {
+  const requestId = sanitizeId('upg');
+  const path = `upgradeRequests/${requestId}`;
+  const docData: Record<string, unknown> = {
+    shopId: input.shopId,
+    ownerId: input.ownerId,
+    ownerEmail: input.ownerEmail.trim().slice(0, 200),
+    shopName: input.shopName.trim().slice(0, 100),
+    requestedPlan: input.requestedPlan,
+    amountPkr: Math.round(input.amountPkr),
+    paymentMethod: 'easypaisa',
+    senderAccount: input.senderAccount.trim().slice(0, 40),
+    transactionId: input.transactionId.trim().slice(0, 60),
+    status: 'pending',
+  };
+  if (input.notes?.trim()) {
+    docData.notes = input.notes.trim().slice(0, 250);
+  }
+  try {
+    await setDoc(doc(db, 'upgradeRequests', requestId), {
+      ...docData,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: requestId,
+      shopId: input.shopId,
+      ownerId: input.ownerId,
+      ownerEmail: docData.ownerEmail as string,
+      shopName: docData.shopName as string,
+      requestedPlan: input.requestedPlan,
+      amountPkr: docData.amountPkr as number,
+      paymentMethod: 'easypaisa',
+      senderAccount: docData.senderAccount as string,
+      transactionId: docData.transactionId as string,
+      notes: docData.notes as string | undefined,
+      status: 'pending',
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function listMyUpgradeRequests(uid: string): Promise<UpgradeRequest[]> {
+  const path = 'upgradeRequests';
+  try {
+    const q = query(
+      collection(db, 'upgradeRequests'),
+      where('ownerId', '==', uid),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<UpgradeRequest, 'id'>) }))
+      .reverse();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function listAllUpgradeRequests(): Promise<UpgradeRequest[]> {
+  const path = 'upgradeRequests';
+  try {
+    const q = query(collection(db, 'upgradeRequests'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<UpgradeRequest, 'id'>) }))
+      .sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (b.status === 'pending' && a.status !== 'pending') return 1;
+        return 0;
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function reviewUpgradeRequest(
+  req: UpgradeRequest,
+  decision: 'approved' | 'rejected',
+  adminEmail: string
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'upgradeRequests', req.id), {
+    status: decision,
+    reviewedBy: adminEmail.slice(0, 200),
+    updatedAt: serverTimestamp(),
+  });
+  if (decision === 'approved') {
+    batch.update(doc(db, 'shops', req.shopId), {
+      plan: req.requestedPlan,
+      planStatus: 'active',
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `upgradeRequests/${req.id}`);
   }
 }
 

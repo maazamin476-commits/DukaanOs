@@ -142,6 +142,28 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["shopId", "ownerId", "question", "answer", "language", "createdAt"]
+    },
+    "UpgradeRequest": {
+      "title": "UpgradeRequest",
+      "description": "Manual payment verification request required before activating a paid subscription plan.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "shopName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "requestedPlan": { "type": "string", "enum": ["starter", "business", "pro"] },
+        "amountPkr": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["easypaisa"] },
+        "senderAccount": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "transactionId": { "type": "string", "minLength": 4, "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 250 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "ownerEmail", "shopName", "requestedPlan", "amountPkr", "paymentMethod", "senderAccount", "transactionId", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -172,6 +194,10 @@
     "/shops/{shopId}/aiLogs/{logId}": {
       "schema": { "$ref": "#/entities/AiLog" },
       "description": "AI Business Assistant conversation logs belonging to a specific shop."
+    },
+    "/upgradeRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/UpgradeRequest" },
+      "description": "Payment verification requests for upgrading shops from Free to paid plans."
     }
   }
 }

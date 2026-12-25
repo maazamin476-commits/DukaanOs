@@ -1,3 +1,6 @@
+export const EASYPAISA_PAYMENT_NUMBER = '03146171840';
+export const BILLING_ADMIN_EMAIL = 'alishbaameen623@gmail.com';
+
 export type PlanId = 'free' | 'starter' | 'business' | 'pro';
 export type Language = 'en' | 'ur';
 export type PaymentMethod = 'cash' | 'jazzcash' | 'easypaisa' | 'bank_transfer' | 'card';
