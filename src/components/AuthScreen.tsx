@@ -20,7 +20,7 @@ interface AuthScreenProps {
   onSignOut?: () => Promise<void>;
 }
 
-const AUTH_IMAGE = '/src/assets/images/auth_modern_store_1798196264632.jpg';
+const AUTH_IMAGE = `${import.meta.env.BASE_URL}src/assets/images/auth_modern_store_1798196264632.jpg`;
 
 export function AuthScreen({
   lang,
